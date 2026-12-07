@@ -33,6 +33,32 @@ export interface SubnetResult {
   maskOctets: BinaryOctet[]
 }
 
+export interface SubnetStepGuide {
+  networkBits: number
+  hostBits: number
+  totalAddresses: number
+  totalUsableHosts: number
+  hostMode: SubnetHostMode
+  /** Indeks oktet menarik (0 = oktet ke-1 .. 3 = oktet ke-4) */
+  interestingOctetIndex: number
+  /** Nomor oktet menarik untuk tampilan (1..4) */
+  interestingOctetNumber: number
+  /** Nilai desimal subnet mask pada oktet menarik */
+  maskInterestingOctet: number
+  /** Nilai desimal IP input pada oktet menarik */
+  ipInterestingOctet: number
+  /** Block size = 256 - maskInterestingOctet */
+  blockSize: number
+  /** Daftar seluruh kelipatan block size pada rentang 0–255 */
+  allBlockMultiples: number[]
+  /** Batas awal blok (kelipatan blockSize terbesar <= ipInterestingOctet) */
+  blockStart: number
+  /** Awal blok berikutnya (blockStart + blockSize) */
+  nextBlockStart: number
+  /** Batas akhir blok (nextBlockStart - 1) */
+  blockEnd: number
+}
+
 export type SubnetCalculationOutput =
   | { ok: true; data: SubnetResult }
   | { ok: false; error: string }
@@ -244,5 +270,46 @@ export function calculateSubnet(
       ipOctets,
       maskOctets,
     },
+  }
+}
+
+/**
+ * Menghasilkan data langkah hitung subnetting manual (Step-by-Step Guide)
+ * berdasarkan hasil kalkulasi subnet saat ini.
+ */
+export function buildSubnetStepGuide(result: SubnetResult): SubnetStepGuide {
+  const networkBits = result.cidr
+  const hostBits = 32 - result.cidr
+  const interestingOctetIndex = Math.min(3, Math.floor(result.cidr / 8))
+  const interestingOctetNumber = interestingOctetIndex + 1
+
+  const maskInterestingOctet = result.maskOctets[interestingOctetIndex].decimal
+  const ipInterestingOctet = result.ipOctets[interestingOctetIndex].decimal
+  const blockSize = 256 - maskInterestingOctet
+
+  const allBlockMultiples: number[] = []
+  for (let value = 0; value < 256; value += blockSize) {
+    allBlockMultiples.push(value)
+  }
+
+  const blockStart = Math.floor(ipInterestingOctet / blockSize) * blockSize
+  const nextBlockStart = blockStart + blockSize
+  const blockEnd = nextBlockStart - 1
+
+  return {
+    networkBits,
+    hostBits,
+    totalAddresses: result.totalAddresses,
+    totalUsableHosts: result.totalUsableHosts,
+    hostMode: result.hostMode,
+    interestingOctetIndex,
+    interestingOctetNumber,
+    maskInterestingOctet,
+    ipInterestingOctet,
+    blockSize,
+    allBlockMultiples,
+    blockStart,
+    nextBlockStart,
+    blockEnd,
   }
 }

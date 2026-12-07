@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  buildSubnetStepGuide,
   calculateSubnet,
   ipToLong,
   isValidCidr,
@@ -267,5 +268,124 @@ describe("calculateSubnet — Input Invalid", () => {
 
     const invalidCidrNegative = calculateSubnet("192.168.1.1", -1)
     expect(invalidCidrNegative.ok).toBe(false)
+  })
+})
+
+describe("buildSubnetStepGuide — Panduan Langkah Hitung", () => {
+  it("menghitung interesting octet, block size, dan blok untuk /26", () => {
+    const calc = calculateSubnet("192.168.1.130", 26)
+    expect(calc.ok).toBe(true)
+    if (!calc.ok) return
+
+    const guide = buildSubnetStepGuide(calc.data)
+    expect(guide).toMatchObject({
+      networkBits: 26,
+      hostBits: 6,
+      totalAddresses: 64,
+      totalUsableHosts: 62,
+      hostMode: "standard",
+      interestingOctetIndex: 3,
+      interestingOctetNumber: 4,
+      maskInterestingOctet: 192,
+      ipInterestingOctet: 130,
+      blockSize: 64,
+      allBlockMultiples: [0, 64, 128, 192],
+      blockStart: 128,
+      nextBlockStart: 192,
+      blockEnd: 191,
+    })
+  })
+
+  it("menangani prefix lintas oktet (/22) pada oktet ke-3", () => {
+    const calc = calculateSubnet("172.16.5.20", 22)
+    expect(calc.ok).toBe(true)
+    if (!calc.ok) return
+
+    const guide = buildSubnetStepGuide(calc.data)
+    expect(guide).toMatchObject({
+      networkBits: 22,
+      hostBits: 10,
+      interestingOctetIndex: 2,
+      interestingOctetNumber: 3,
+      maskInterestingOctet: 252,
+      ipInterestingOctet: 5,
+      blockSize: 4,
+      blockStart: 4,
+      nextBlockStart: 8,
+      blockEnd: 7,
+    })
+    expect(guide.allBlockMultiples.slice(0, 4)).toEqual([0, 4, 8, 12])
+  })
+
+  it("menangani /24 sebagai blok penuh 256 pada oktet ke-4", () => {
+    const calc = calculateSubnet("192.168.10.45", 24)
+    expect(calc.ok).toBe(true)
+    if (!calc.ok) return
+
+    const guide = buildSubnetStepGuide(calc.data)
+    expect(guide).toMatchObject({
+      interestingOctetNumber: 4,
+      maskInterestingOctet: 0,
+      ipInterestingOctet: 45,
+      blockSize: 256,
+      allBlockMultiples: [0],
+      blockStart: 0,
+      nextBlockStart: 256,
+      blockEnd: 255,
+    })
+  })
+
+  it("menangani kasus khusus /0, /31, dan /32", () => {
+    const calc0 = calculateSubnet("10.20.30.40", 0)
+    expect(calc0.ok).toBe(true)
+    if (calc0.ok) {
+      const guide0 = buildSubnetStepGuide(calc0.data)
+      expect(guide0).toMatchObject({
+        networkBits: 0,
+        hostBits: 32,
+        interestingOctetNumber: 1,
+        blockSize: 256,
+        blockStart: 0,
+        blockEnd: 255,
+      })
+    }
+
+    const calc31 = calculateSubnet("10.0.0.1", 31)
+    expect(calc31.ok).toBe(true)
+    if (calc31.ok) {
+      const guide31 = buildSubnetStepGuide(calc31.data)
+      expect(guide31).toMatchObject({
+        networkBits: 31,
+        hostBits: 1,
+        totalAddresses: 2,
+        totalUsableHosts: 2,
+        hostMode: "point-to-point",
+        interestingOctetNumber: 4,
+        maskInterestingOctet: 254,
+        blockSize: 2,
+        blockStart: 0,
+        nextBlockStart: 2,
+        blockEnd: 1,
+      })
+    }
+
+    const calc32 = calculateSubnet("192.168.1.50", 32)
+    expect(calc32.ok).toBe(true)
+    if (calc32.ok) {
+      const guide32 = buildSubnetStepGuide(calc32.data)
+      expect(guide32).toMatchObject({
+        networkBits: 32,
+        hostBits: 0,
+        totalAddresses: 1,
+        totalUsableHosts: 0,
+        hostMode: "host-route",
+        interestingOctetNumber: 4,
+        maskInterestingOctet: 255,
+        blockSize: 1,
+        blockStart: 50,
+        nextBlockStart: 51,
+        blockEnd: 50,
+      })
+    }
   })
 })
