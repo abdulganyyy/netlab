@@ -287,6 +287,10 @@ export function buildSubnetStepGuide(result: SubnetResult): SubnetStepGuide {
   const ipInterestingOctet = result.ipOctets[interestingOctetIndex].decimal
   const blockSize = 256 - maskInterestingOctet
 
+  if (blockSize <= 0) {
+    throw new Error(`Block size tidak valid (${blockSize}) untuk subnet mask.`)
+  }
+
   const allBlockMultiples: number[] = []
   for (let value = 0; value < 256; value += blockSize) {
     allBlockMultiples.push(value)

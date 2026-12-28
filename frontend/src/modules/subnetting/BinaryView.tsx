@@ -1,5 +1,12 @@
 import { useMemo, useState, type ReactNode } from "react"
-import { AlertCircle, Binary, BookOpen, Info, Network } from "lucide-react"
+import {
+  AlertCircle,
+  Binary,
+  BookOpen,
+  HelpCircle,
+  Info,
+  Network,
+} from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -11,6 +18,12 @@ import {
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import {
   buildSubnetStepGuide,
   calculateSubnet,
   cidrToMaskLong,
@@ -21,13 +34,38 @@ import {
 
 const QUICK_CIDRS = [24, 26, 28, 30, 31, 32] as const
 const ALL_CIDRS = Array.from({ length: 33 }, (_, i) => i)
+const BIT_WEIGHTS = [128, 64, 32, 16, 8, 4, 2, 1] as const
+
+function TermTooltip({ label, text }: { label: string; text: string }) {
+  const [open, setOpen] = useState(false)
+
+  return (
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={() => setOpen((prev) => !prev)}
+          aria-label={`Penjelasan ${label}`}
+          className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground/75 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <HelpCircle className="size-3.5" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="top" align="start">
+        {text}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
 
 function BitRow({
   label,
   octets,
+  showWeights = false,
 }: {
   label: string
   octets: BinaryOctet[]
+  showWeights?: boolean
 }) {
   return (
     <div className="space-y-1.5">
@@ -49,6 +87,28 @@ function BitRow({
                 {octet.decimal}
               </span>
             </div>
+            {showWeights && (
+              <div
+                aria-hidden="true"
+                className="mb-1 grid grid-cols-8 gap-1 select-none"
+              >
+                {BIT_WEIGHTS.map((weight, bitIdx) => {
+                  const isOne = octet.bits[bitIdx]?.value === "1"
+                  return (
+                    <span
+                      key={weight}
+                      className={
+                        isOne
+                          ? "text-center font-mono text-[10px] font-medium leading-none tabular-nums text-foreground/85"
+                          : "text-center font-mono text-[10px] leading-none tabular-nums text-muted-foreground/45"
+                      }
+                    >
+                      {weight}
+                    </span>
+                  )
+                })}
+              </div>
+            )}
             <div className="grid grid-cols-8 gap-1">
               {octet.bits.map((bit) => (
                 <span
@@ -364,11 +424,24 @@ function SubnetStepGuideCard({ result }: { result: SubnetResult }) {
               )}
 
               <p>
-                Untuk mencari batas atas (Broadcast), hitung{" "}
-                <span className="font-medium text-foreground">
-                  blok berikutnya - 1
-                </span>
-                : blok berikutnya dimulai di{" "}
+                {guide.hostMode === "point-to-point" ? (
+                  <>
+                    Untuk mencari batas akhir blok{" "}
+                    <span className="font-medium text-foreground">
+                      (Peer ke-2 tanpa Broadcast RFC 3021)
+                    </span>
+                    , hitung{" "}
+                  </>
+                ) : (
+                  <>
+                    Untuk mencari batas atas (Broadcast), hitung{" "}
+                    <span className="font-medium text-foreground">
+                      blok berikutnya - 1
+                    </span>
+                    :{" "}
+                  </>
+                )}
+                blok berikutnya dimulai di{" "}
                 <span className="font-mono text-foreground">
                   {guide.blockStart} + {guide.blockSize} ={" "}
                   {guide.nextBlockStart}
@@ -384,9 +457,10 @@ function SubnetStepGuideCard({ result }: { result: SubnetResult }) {
               {guide.interestingOctetNumber < 4 && (
                 <p className="text-xs">
                   Catatan: Karena yang dipecah adalah Oktet ke-
-                  {guide.interestingOctetNumber}, oktet di sebelah kirinya tetap
-                  mengikuti IP input, sedangkan oktet di sebelah kanannya
-                  otomatis menjadi{" "}
+                  {guide.interestingOctetNumber},{" "}
+                  {guide.interestingOctetNumber > 1 &&
+                    "oktet di sebelah kirinya tetap mengikuti IP input, sedangkan "}
+                  oktet di sebelah kanannya otomatis menjadi{" "}
                   <span className="font-mono font-semibold text-foreground">
                     0
                   </span>{" "}
@@ -408,9 +482,15 @@ function SubnetStepGuideCard({ result }: { result: SubnetResult }) {
               </div>
             </div>
             <div className="rounded-md border bg-background/70 px-3 py-2 text-xs">
-              <div className="text-muted-foreground">Broadcast Address</div>
+              <div className="text-muted-foreground">
+                {guide.hostMode === "point-to-point"
+                  ? "Peer ke-2 (Tanpa Broadcast RFC 3021)"
+                  : "Broadcast Address"}
+              </div>
               <div className="mt-0.5 font-mono font-semibold text-foreground">
-                {result.broadcastAddress}
+                {guide.hostMode === "host-route"
+                  ? "Tidak ada (Single Host Route)"
+                  : result.broadcastAddress}
               </div>
             </div>
           </div>
@@ -529,10 +609,38 @@ export function BinaryView() {
         : "Tidak ada (Single Host Route)"
 
     return [
-      { label: "Network ID", value: `${data.networkId}/${data.cidr}` },
-      { label: "Broadcast Address", value: data.broadcastAddress },
-      { label: "Subnet Mask", value: data.subnetMask },
-      { label: "Wildcard Mask", value: data.wildcardMask },
+      {
+        label: "Network ID",
+        value: `${data.networkId}/${data.cidr}`,
+        tooltip:
+          "Alamat pertama yang menjadi identitas jaringan ini (tidak bisa dipakai sebagai alamat perangkat).",
+      },
+      {
+        label:
+          data.hostMode === "point-to-point"
+            ? "Alamat Akhir (Peer-2 / RFC 3021)"
+            : "Broadcast Address",
+        value:
+          data.hostMode === "host-route"
+            ? "Tidak ada (Single Host Route)"
+            : data.broadcastAddress,
+        tooltip:
+          data.hostMode === "point-to-point"
+            ? "Alamat kedua pada link point-to-point /31 (RFC 3021); langsung dipakai host tanpa alamat broadcast terpisah."
+            : "Alamat teriak untuk mengirim pesan ke semua perangkat di jaringan ini sekaligus.",
+      },
+      {
+        label: "Subnet Mask",
+        value: data.subnetMask,
+        tooltip:
+          "Pola bit 1 (Network) dan 0 (Host) untuk memisahkan identitas jaringan dan alamat perangkat.",
+      },
+      {
+        label: "Wildcard Mask",
+        value: data.wildcardMask,
+        tooltip:
+          "Kebalikan dari Subnet Mask; menandai bit mana yang boleh berubah (sering dipakai di ACL/routing).",
+      },
       { label: "Rentang Usable Host", value: usableRange },
       {
         label: "Total Usable Hosts",
@@ -569,10 +677,12 @@ export function BinaryView() {
                 onChange={(e) => setIpInput(e.target.value)}
                 placeholder="Contoh: 192.168.10.45"
                 aria-invalid={!calculation.ok}
+                aria-describedby={!calculation.ok ? "ipv4-error" : undefined}
                 className="font-mono"
               />
               {!calculation.ok && (
                 <p
+                  id="ipv4-error"
                   role="alert"
                   className="flex items-center gap-1.5 text-xs text-destructive"
                 >
@@ -591,7 +701,10 @@ export function BinaryView() {
                   Prefix CIDR
                 </label>
                 <Badge variant="secondary" className="font-mono">
-                  /{cidr} · {longToIp(cidrToMaskLong(cidr))}
+                  /{cidr} ·{" "}
+                  {calculation.ok
+                    ? calculation.data.subnetMask
+                    : longToIp(cidrToMaskLong(cidr))}
                 </Badge>
               </div>
               <div className="flex items-center gap-3">
@@ -684,6 +797,7 @@ export function BinaryView() {
               <BitRow
                 label="IP Address (Biner)"
                 octets={calculation.data.ipOctets}
+                showWeights
               />
               <BitRow
                 label="Subnet Mask (Biner)"
@@ -754,25 +868,35 @@ export function BinaryView() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="overflow-hidden rounded-lg border">
-                <table className="w-full text-sm">
-                  <tbody className="divide-y">
-                    {summaryRows.map((row) => (
-                      <tr
-                        key={row.label}
-                        className="flex flex-col justify-between gap-1 px-4 py-2.5 sm:table-row"
-                      >
-                        <td className="font-medium text-muted-foreground sm:w-56 sm:px-4 sm:py-2.5">
-                          {row.label}
-                        </td>
-                        <td className="font-mono font-semibold text-foreground sm:px-4 sm:py-2.5">
-                          {row.value}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <TooltipProvider>
+                <div className="overflow-hidden rounded-lg border">
+                  <table className="w-full text-sm">
+                    <tbody className="divide-y">
+                      {summaryRows.map((row) => (
+                        <tr
+                          key={row.label}
+                          className="flex flex-col justify-between gap-1 px-4 py-2.5 sm:table-row"
+                        >
+                          <td className="font-medium text-muted-foreground sm:w-56 sm:px-4 sm:py-2.5">
+                            <div className="inline-flex items-center gap-1.5">
+                              <span>{row.label}</span>
+                              {row.tooltip && (
+                                <TermTooltip
+                                  label={row.label}
+                                  text={row.tooltip}
+                                />
+                              )}
+                            </div>
+                          </td>
+                          <td className="font-mono font-semibold text-foreground sm:px-4 sm:py-2.5">
+                            {row.value}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </TooltipProvider>
             </CardContent>
           </Card>
 

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react"
 import {
+  AlertCircle,
   CheckCircle2,
   HelpCircle,
   RefreshCw,
@@ -16,6 +17,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { validateIpv4 } from "./calculator"
 import {
   evaluateQuizAnswers,
   generateQuizQuestion,
@@ -79,12 +81,14 @@ export function QuizView() {
   const [evaluation, setEvaluation] = useState<QuizEvaluationResult | null>(
     null
   )
+  const [formError, setFormError] = useState<string | null>(null)
   const [score, setScore] = useState({ correct: 0, total: 0 })
 
   function startNewQuestion(nextDifficulty: QuizDifficulty = difficulty) {
     setQuestion(generateQuizQuestion(nextDifficulty))
     setAnswers(EMPTY_ANSWERS)
     setEvaluation(null)
+    setFormError(null)
   }
 
   function handleDifficultyChange(nextDifficulty: QuizDifficulty) {
@@ -94,12 +98,24 @@ export function QuizView() {
 
   function handleAnswerChange(field: QuizFieldKey, value: string) {
     setAnswers((prev) => ({ ...prev, [field]: value }))
+    if (formError) {
+      setFormError(null)
+    }
   }
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (evaluation) return
 
+    for (const { key, label } of FIELD_INPUTS) {
+      const validation = validateIpv4(answers[key])
+      if (!validation.valid) {
+        setFormError(`Kolom ${label}: ${validation.error}`)
+        return
+      }
+    }
+
+    setFormError(null)
     const result = evaluateQuizAnswers(question, answers)
     setEvaluation(result)
     setScore((prev) => ({
@@ -221,10 +237,18 @@ export function QuizView() {
                       placeholder={placeholder}
                       disabled={Boolean(evaluation)}
                       aria-invalid={fieldEval ? !fieldEval.isCorrect : false}
+                      aria-describedby={
+                        fieldEval && !fieldEval.isCorrect
+                          ? `quiz-${key}-feedback`
+                          : undefined
+                      }
                       className="font-mono"
                     />
                     {fieldEval && !fieldEval.isCorrect && (
-                      <p className="text-xs text-muted-foreground">
+                      <p
+                        id={`quiz-${key}-feedback`}
+                        className="text-xs text-muted-foreground"
+                      >
                         Jawaban benar:{" "}
                         <span className="font-mono font-semibold text-foreground">
                           {fieldEval.expectedAnswer}
@@ -235,6 +259,16 @@ export function QuizView() {
                 )
               })}
             </div>
+
+            {formError && (
+              <p
+                role="alert"
+                className="flex items-center gap-1.5 text-xs text-destructive"
+              >
+                <AlertCircle className="size-3.5 shrink-0" />
+                {formError}
+              </p>
+            )}
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
               {!evaluation ? (
@@ -256,6 +290,7 @@ export function QuizView() {
 
       {evaluation && (
         <Card
+          aria-live="polite"
           className={
             evaluation.isAllCorrect
               ? "border-emerald-500/40 bg-emerald-500/5"
@@ -280,7 +315,7 @@ export function QuizView() {
           <CardContent>
             <ol className="list-decimal space-y-1.5 pl-5 text-sm">
               {evaluation.explanation.map((step, index) => (
-                <li key={index}>{step}</li>
+                <li key={`${question.id}-step-${index}`}>{step}</li>
               ))}
             </ol>
           </CardContent>

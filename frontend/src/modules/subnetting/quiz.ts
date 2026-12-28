@@ -49,7 +49,8 @@ const FIELD_LABELS: Record<QuizFieldKey, string> = {
 }
 
 function randomInt(min: number, max: number, rng: () => number): number {
-  return Math.floor(rng() * (max - min + 1)) + min
+  const value = Math.floor(rng() * (max - min + 1)) + min
+  return Math.min(max, Math.max(min, value))
 }
 
 function generateBaseIp(difficulty: QuizDifficulty, rng: () => number): string {
@@ -131,14 +132,32 @@ export function generateQuizQuestion(
  * Membangun langkah penjelasan perhitungan subnetting untuk soal tertentu.
  */
 export function buildSubnetExplanation(solution: SubnetResult): string[] {
-  const { cidr, ip, subnetMask, networkId, broadcastAddress, firstUsableHost, lastUsableHost, totalUsableHosts, maskOctets } =
-    solution
+  const {
+    cidr,
+    ip,
+    subnetMask,
+    networkId,
+    broadcastAddress,
+    firstUsableHost,
+    lastUsableHost,
+    totalUsableHosts,
+    hostMode,
+    maskOctets,
+  } = solution
   const hostBits = 32 - cidr
   const steps: string[] = [
     `Prefix /${cidr} berarti ${cidr} bit awal adalah bit Network dan ${hostBits} bit sisanya adalah bit Host, sehingga Subnet Mask = ${subnetMask}.`,
   ]
 
-  if (cidr % 8 === 0) {
+  if (cidr === 0) {
+    steps.push(
+      "Karena /0 memiliki 0 bit Network, seluruh 32 bit (4 oktet penuh 0 sampai 255) merupakan bagian Host."
+    )
+  } else if (cidr === 32) {
+    steps.push(
+      "Karena /32 mengunci seluruh 32 bit di semua oktet, tidak ada bit Host yang tersisa."
+    )
+  } else if (cidr % 8 === 0) {
     const fixedOctets = cidr / 8
     steps.push(
       `Karena /${cidr} tepat di batas oktet ke-${fixedOctets}, seluruh oktet setelahnya menjadi bagian Host (0 sampai 255).`
@@ -156,12 +175,29 @@ export function buildSubnetExplanation(solution: SubnetResult): string[] {
   steps.push(
     `Network ID diperoleh dari operasi bitwise ${ip} AND ${subnetMask} = ${networkId}.`
   )
-  steps.push(
-    `Broadcast Address adalah alamat terakhir dalam blok subnet ini, yaitu ${broadcastAddress}.`
-  )
-  steps.push(
-    `Usable Host berada di antara Network ID + 1 dan Broadcast - 1: ${firstUsableHost} sampai ${lastUsableHost} (total ${totalUsableHosts.toLocaleString("id-ID")} host).`
-  )
+
+  if (hostMode === "host-route") {
+    steps.push(
+      `Pada /32 (Single Host Route), tidak ada Broadcast Address terpisah; alamat tunggalnya adalah ${networkId}.`
+    )
+    steps.push(
+      "Usable Host berjumlah 0 karena seluruh 32 bit hanya merepresentasikan 1 host spesifik."
+    )
+  } else if (hostMode === "point-to-point") {
+    steps.push(
+      `Pada /31 (RFC 3021 Point-to-Point), tidak ada Broadcast Address terpisah; alamat akhir bloknya adalah ${broadcastAddress}.`
+    )
+    steps.push(
+      `Kedua alamat (${firstUsableHost} dan ${lastUsableHost}) langsung digunakan sebagai host point-to-point (total ${totalUsableHosts} host).`
+    )
+  } else {
+    steps.push(
+      `Broadcast Address adalah alamat terakhir dalam blok subnet ini, yaitu ${broadcastAddress}.`
+    )
+    steps.push(
+      `Usable Host berada di antara Network ID + 1 dan Broadcast - 1: ${firstUsableHost} sampai ${lastUsableHost} (total ${totalUsableHosts.toLocaleString("id-ID")} host).`
+    )
+  }
 
   return steps
 }
