@@ -587,7 +587,7 @@ export function simulatePing(
     return buildPingFailure(
       targetIp,
       "Destination host unreachable.",
-      `Default Gateway (${gatewayIp}) tidak berada dalam satu subnet dengan ${srcValidation.normalizedIp}/${pcIface.cidr}.`
+      `Beda subnet (${srcValidation.normalizedIp}/${pcIface.cidr} -> ${targetIp}), dan Default Gateway (${gatewayIp}) tidak berada dalam satu subnet dengan ${srcValidation.normalizedIp}/${pcIface.cidr}.`
     )
   }
 
@@ -602,13 +602,27 @@ export function simulatePing(
       return buildPingFailure(
         targetIp,
         "Destination host unreachable.",
-        `Default Gateway (${gatewayIp}) tidak terjangkau karena isolasi VLAN berbeda pada Switch.`
+        `Beda subnet (${srcValidation.normalizedIp}/${pcIface.cidr} -> ${targetIp}), dan Default Gateway (${gatewayIp}) tidak terjangkau karena isolasi VLAN berbeda pada Switch.`
       )
     }
+
+    const targetOnSameL2 = l2FromPc.endpoints.find((ep) => {
+      const iface = getEndpointInterface(ep.node, ep.portId)
+      return iface?.adminUp && iface.ipAddress === targetIp
+    })
+
+    if (targetOnSameL2) {
+      return buildPingFailure(
+        targetIp,
+        "Destination host unreachable.",
+        `Tujuan ${targetIp} berada di subnet berbeda dari ${srcValidation.normalizedIp}/${pcIface.cidr} (beda subnet pada segmen Switch yang sama tanpa Router). Paket dikirim ke Default Gateway (${gatewayIp}), namun gateway tidak dapat dijangkau.`
+      )
+    }
+
     return buildPingFailure(
       targetIp,
       "Destination host unreachable.",
-      `Default Gateway (${gatewayIp}) tidak dapat dijangkau. Periksa koneksi kabel ke Router atau status interface Router.`
+      `Beda subnet (${srcValidation.normalizedIp}/${pcIface.cidr} -> ${targetIp}), tetapi Default Gateway (${gatewayIp}) tidak dapat dijangkau. Periksa koneksi kabel ke Router atau status interface Router.`
     )
   }
 
@@ -637,6 +651,10 @@ export function simulatePing(
         `Router ${currentRouter.data.label} tidak memiliki interface aktif untuk subnet tujuan ${targetIp}.`,
         currentHops
       )
+    }
+
+    if (outIface.ipAddress === targetIp) {
+      return buildPingSuccess(targetIp, ttl, currentHops)
     }
 
     const l2FromRouter = discoverL2ReachableEndpoints(

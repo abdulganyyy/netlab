@@ -31,14 +31,14 @@ const CIDR_OPTIONS = Array.from({ length: 25 }, (_, index) => index + 8)
 interface InterfaceEditorProps {
   nodeId: string
   iface: DeviceInterface
-  allowEmptyIp: boolean
+  warnOnEmptyIp: boolean
   conflicts: Map<string, string[]>
 }
 
 function InterfaceEditor({
   nodeId,
   iface,
-  allowEmptyIp,
+  warnOnEmptyIp,
   conflicts,
 }: InterfaceEditorProps) {
   const updateInterfaceConfig = useTopologyStore(
@@ -57,16 +57,13 @@ function InterfaceEditor({
       return
     }
 
-    if (!allowEmptyIp && validation.normalizedIp === "") {
-      setIpError("Alamat IP interface tidak boleh kosong.")
-      return
-    }
-
     setIpError(null)
     updateInterfaceConfig(nodeId, iface.id, {
       ipAddress: validation.normalizedIp,
     })
   }
+
+  const isEmptyIpWarning = warnOnEmptyIp && !ipError && iface.ipAddress === ""
 
   const normalizedConflictOwners = iface.ipAddress
     ? conflicts.get(iface.ipAddress)
@@ -114,7 +111,15 @@ function InterfaceEditor({
             ipError && "border-destructive focus-visible:ring-destructive/30"
           )}
         />
-        {ipError && <p className="text-[11px] text-destructive">{ipError}</p>}
+        {ipError ? (
+          <p className="text-[11px] text-destructive">{ipError}</p>
+        ) : (
+          isEmptyIpWarning && (
+            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+              Alamat IP belum diatur — perangkat tidak dapat mengirim/menerima ping.
+            </p>
+          )
+        )}
       </div>
 
       <div className="space-y-1">
@@ -213,7 +218,7 @@ function NodeInspectorForm({ node, conflicts }: NodeInspectorFormProps) {
             key={`${node.id}-${(node.data as PCNodeData).interfaces[0].id}`}
             nodeId={node.id}
             iface={(node.data as PCNodeData).interfaces[0]}
-            allowEmptyIp={false}
+            warnOnEmptyIp={true}
             conflicts={conflicts}
           />
 
@@ -249,7 +254,7 @@ function NodeInspectorForm({ node, conflicts }: NodeInspectorFormProps) {
               key={`${node.id}-${iface.id}`}
               nodeId={node.id}
               iface={iface}
-              allowEmptyIp={true}
+              warnOnEmptyIp={false}
               conflicts={conflicts}
             />
           ))}
@@ -367,6 +372,7 @@ export function InspectorPanel() {
   const nodes = useTopologyStore((state) => state.nodes)
   const edges = useTopologyStore((state) => state.edges)
   const selectedElement = useTopologyStore((state) => state.selectedElement)
+  const resetVersion = useTopologyStore((state) => state.resetVersion)
 
   const conflicts = useMemo(() => findIpConflicts(nodes), [nodes])
 
@@ -415,7 +421,7 @@ export function InspectorPanel() {
 
         {selectedNode ? (
           <NodeInspectorForm
-            key={selectedNode.id}
+            key={`${selectedNode.id}-${resetVersion}`}
             node={selectedNode}
             conflicts={conflicts}
           />

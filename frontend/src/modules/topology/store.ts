@@ -24,6 +24,7 @@ interface TopologyState {
   edges: TopologyEdge[]
   selectedElement: SelectedElement
   activePresetId: PresetLabId
+  resetVersion: number
   onNodesChange: OnNodesChange<TopologyNode>
   onEdgesChange: OnEdgesChange<TopologyEdge>
   onConnect: (connection: Connection) => void
@@ -210,6 +211,7 @@ export const useTopologyStore = create<TopologyState>((set, get) => ({
   edges: initialState.edges,
   selectedElement: initialState.selectedElement,
   activePresetId: initialState.activePresetId,
+  resetVersion: 0,
 
   onNodesChange: (changes) => {
     set((state) => {
@@ -491,11 +493,17 @@ export const useTopologyStore = create<TopologyState>((set, get) => ({
   },
 
   loadPreset: (presetId) => {
-    set(buildPresetState(presetId))
+    set((state) => ({
+      ...buildPresetState(presetId),
+      resetVersion: state.resetVersion + 1,
+    }))
   },
 
   resetTopology: () => {
     const { activePresetId } = get()
-    set(buildPresetState(activePresetId))
+    set((state) => ({
+      ...buildPresetState(activePresetId),
+      resetVersion: state.resetVersion + 1,
+    }))
   },
 }))
