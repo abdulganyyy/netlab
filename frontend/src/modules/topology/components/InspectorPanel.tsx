@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils"
 import {
   cidrToSubnetMask,
   findIpConflicts,
-  validateOptionalIpv4,
+  validateHostIpv4,
 } from "../ipHelpers"
 import { useTopologyStore } from "../store"
 import type {
@@ -50,7 +50,7 @@ function InterfaceEditor({
 
   const handleIpChange = (rawValue: string) => {
     setIpDraft(rawValue)
-    const validation = validateOptionalIpv4(rawValue)
+    const validation = validateHostIpv4(rawValue, iface.cidr)
 
     if (!validation.valid) {
       setIpError(validation.error)
@@ -61,6 +61,21 @@ function InterfaceEditor({
     updateInterfaceConfig(nodeId, iface.id, {
       ipAddress: validation.normalizedIp,
     })
+  }
+
+  const handleCidrChange = (nextCidr: number) => {
+    updateInterfaceConfig(nodeId, iface.id, { cidr: nextCidr })
+    const validation = validateHostIpv4(ipDraft, nextCidr)
+    if (!validation.valid) {
+      setIpError(validation.error)
+    } else {
+      setIpError(null)
+      if (validation.normalizedIp !== iface.ipAddress) {
+        updateInterfaceConfig(nodeId, iface.id, {
+          ipAddress: validation.normalizedIp,
+        })
+      }
+    }
   }
 
   const isEmptyIpWarning = warnOnEmptyIp && !ipError && iface.ipAddress === ""
@@ -128,11 +143,7 @@ function InterfaceEditor({
         </label>
         <select
           value={iface.cidr}
-          onChange={(e) =>
-            updateInterfaceConfig(nodeId, iface.id, {
-              cidr: Number(e.target.value),
-            })
-          }
+          onChange={(e) => handleCidrChange(Number(e.target.value))}
           className="h-8 w-full rounded-md border border-input bg-background px-2.5 font-mono text-xs shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           {CIDR_OPTIONS.map((prefix) => (
@@ -161,6 +172,10 @@ function NodeInspectorForm({ node, conflicts }: NodeInspectorFormProps) {
 
   const initialGateway =
     node.data.deviceType === "PC" ? node.data.defaultGateway : ""
+  const pcCidr =
+    node.data.deviceType === "PC"
+      ? (node.data as PCNodeData).interfaces[0].cidr
+      : 24
   const [gatewayDraft, setGatewayDraft] = useState(initialGateway)
   const [gatewayError, setGatewayError] = useState<string | null>(null)
 
@@ -176,7 +191,7 @@ function NodeInspectorForm({ node, conflicts }: NodeInspectorFormProps) {
 
   const handleGatewayChange = (rawValue: string) => {
     setGatewayDraft(rawValue)
-    const validation = validateOptionalIpv4(rawValue)
+    const validation = validateHostIpv4(rawValue, pcCidr)
     if (!validation.valid) {
       setGatewayError(validation.error)
       return
@@ -184,6 +199,16 @@ function NodeInspectorForm({ node, conflicts }: NodeInspectorFormProps) {
     setGatewayError(null)
     updatePcGateway(node.id, validation.normalizedIp)
   }
+
+  const liveGatewayValidation =
+    gatewayError === null && node.data.deviceType === "PC"
+      ? validateHostIpv4(gatewayDraft, pcCidr)
+      : null
+  const displayedGatewayError =
+    gatewayError ??
+    (liveGatewayValidation && !liveGatewayValidation.valid
+      ? liveGatewayValidation.error
+      : null)
 
   return (
     <div className="space-y-3">
@@ -232,12 +257,14 @@ function NodeInspectorForm({ node, conflicts }: NodeInspectorFormProps) {
               placeholder="192.168.1.1"
               className={cn(
                 "h-8 font-mono text-xs",
-                gatewayError &&
+                displayedGatewayError &&
                   "border-destructive focus-visible:ring-destructive/30"
               )}
             />
-            {gatewayError ? (
-              <p className="text-[11px] text-destructive">{gatewayError}</p>
+            {displayedGatewayError ? (
+              <p className="text-[11px] text-destructive">
+                {displayedGatewayError}
+              </p>
             ) : (
               <p className="text-[11px] text-muted-foreground">
                 Diperlukan jika berkomunikasi ke subnet berbeda lewat Router.

@@ -57,7 +57,7 @@ export function AppShell({
                     NetLab
                   </span>
                   <Badge variant="secondary" className="text-[11px]">
-                    v0.1 · Phase 1
+                    v0.1
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground">

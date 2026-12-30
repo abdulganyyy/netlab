@@ -3,7 +3,7 @@ import {
   ipToLong,
   validateIpv4,
 } from "../subnetting/calculator"
-import { cidrToSubnetMask, findIpConflicts } from "./ipHelpers"
+import { cidrToSubnetMask, findIpConflicts, validateHostIpv4 } from "./ipHelpers"
 import type {
   DeviceInterface,
   PCNodeData,
@@ -490,6 +490,18 @@ export function simulatePing(
     )
   }
 
+  const srcHostValidation = validateHostIpv4(
+    srcValidation.normalizedIp,
+    pcIface.cidr
+  )
+  if (!srcHostValidation.valid) {
+    return buildPingFailure(
+      targetIp,
+      "Transmit failed: Invalid source IP.",
+      `IP pengirim pada ${pcData.label} tidak valid: ${srcHostValidation.error}`
+    )
+  }
+
   if (conflicts.has(srcValidation.normalizedIp)) {
     const owners = conflicts.get(srcValidation.normalizedIp) ?? []
     return buildPingFailure(
@@ -583,6 +595,15 @@ export function simulatePing(
   }
 
   const gatewayIp = gwValidation.normalizedIp
+  const gatewayHostValidation = validateHostIpv4(gatewayIp, pcIface.cidr)
+  if (!gatewayHostValidation.valid) {
+    return buildPingFailure(
+      targetIp,
+      "Destination host unreachable.",
+      `Default Gateway tidak valid: ${gatewayHostValidation.error}`
+    )
+  }
+
   if (!isIpInSubnet(srcValidation.normalizedIp, pcIface.cidr, gatewayIp)) {
     return buildPingFailure(
       targetIp,

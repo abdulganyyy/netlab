@@ -1,4 +1,5 @@
 import {
+  calculateSubnet,
   cidrToMaskLong,
   isValidCidr,
   longToIp,
@@ -25,6 +26,40 @@ export function validateOptionalIpv4(ip: string): OptionalIpv4Validation {
   }
 
   return { valid: true, normalizedIp: result.normalizedIp }
+}
+
+/**
+ * Memvalidasi input IPv4 host pada subnet tertentu: menolak format tidak valid,
+ * serta menolak Network ID dan Broadcast Address untuk prefix < /31.
+ */
+export function validateHostIpv4(
+  ip: string,
+  cidr: number
+): OptionalIpv4Validation {
+  const base = validateOptionalIpv4(ip)
+  if (!base.valid || base.normalizedIp === "") {
+    return base
+  }
+
+  if (isValidCidr(cidr) && cidr < 31) {
+    const subnet = calculateSubnet(base.normalizedIp, cidr)
+    if (subnet.ok) {
+      if (base.normalizedIp === subnet.data.networkId) {
+        return {
+          valid: false,
+          error: `${base.normalizedIp}/${cidr} adalah Network ID, bukan alamat host yang valid.`,
+        }
+      }
+      if (base.normalizedIp === subnet.data.broadcastAddress) {
+        return {
+          valid: false,
+          error: `${base.normalizedIp}/${cidr} adalah Broadcast Address, bukan alamat host yang valid.`,
+        }
+      }
+    }
+  }
+
+  return base
 }
 
 /**

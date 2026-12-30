@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import { executeCliCommand, simulatePing } from "./engine"
-import { validateOptionalIpv4 } from "./ipHelpers"
+import { validateHostIpv4, validateOptionalIpv4 } from "./ipHelpers"
 import { TOPOLOGY_PRESETS } from "./presets"
 import { useTopologyStore } from "./store"
 import type { DeviceInterface, PCNodeData, TopologyNode } from "./types"
@@ -230,6 +230,39 @@ describe("Studi Kasus Modul 2 - Mini-Topology & CLI Simulator", () => {
 
       const validTrimmed = validateOptionalIpv4(" 192.168.1.50 ")
       expect(validTrimmed).toEqual({ valid: true, normalizedIp: "192.168.1.50" })
+    })
+
+    it("menolak Network ID dan Broadcast Address untuk prefix < /31 serta mengizinkan /31", () => {
+      const networkId24 = validateHostIpv4("192.168.1.0", 24)
+      expect(networkId24.valid).toBe(false)
+      if (!networkId24.valid) {
+        expect(networkId24.error).toContain("Network ID")
+      }
+
+      const broadcast24 = validateHostIpv4("192.168.1.255", 24)
+      expect(broadcast24.valid).toBe(false)
+      if (!broadcast24.valid) {
+        expect(broadcast24.error).toContain("Broadcast Address")
+      }
+
+      const networkId26 = validateHostIpv4("192.168.1.64", 26)
+      expect(networkId26.valid).toBe(false)
+
+      const validHost26 = validateHostIpv4("192.168.1.65", 26)
+      expect(validHost26).toEqual({ valid: true, normalizedIp: "192.168.1.65" })
+
+      const p2p31 = validateHostIpv4("10.0.0.0", 31)
+      expect(p2p31).toEqual({ valid: true, normalizedIp: "10.0.0.0" })
+
+      const { nodes, edges } = getPresetData("default-same-subnet")
+      const invalidSourceNodes = patchPc(nodes, "pc-1", {
+        ipAddress: "192.168.1.64",
+        cidr: 26,
+      })
+      const pingRes = simulatePing(invalidSourceNodes, edges, "pc-1", "192.168.1.20")
+      expect(pingRes.success).toBe(false)
+      expect(pingRes.statusLine).toBe("Transmit failed: Invalid source IP.")
+      expect(pingRes.diagnostic).toContain("Network ID")
     })
 
     it("menaikkan resetVersion pada store saat resetTopology atau loadPreset dipanggil", () => {
