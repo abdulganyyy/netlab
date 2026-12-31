@@ -25,9 +25,11 @@ interface TopologyState {
   selectedElement: SelectedElement
   activePresetId: PresetLabId
   resetVersion: number
+  connectionError: string | null
   onNodesChange: OnNodesChange<TopologyNode>
   onEdgesChange: OnEdgesChange<TopologyEdge>
   onConnect: (connection: Connection) => void
+  clearConnectionError: () => void
   addDevice: (deviceType: DeviceType) => void
   deleteSelected: () => void
   selectElement: (element: SelectedElement) => void
@@ -106,9 +108,13 @@ function buildPresetState(presetId: PresetLabId): {
     TOPOLOGY_PRESETS.find((item) => item.id === presetId) ?? TOPOLOGY_PRESETS[0]
 
   return {
-    nodes: preset.createNodes(),
+    nodes: preset.createNodes().map((node) => ({
+      ...node,
+      selected: node.id === preset.defaultSelectedNodeId,
+    })),
     edges: preset.createEdges().map((edge) => ({
       ...edge,
+      selected: false,
       ...buildEdgePresentation(edge.data?.status ?? "up"),
     })),
     selectedElement: { kind: "node", id: preset.defaultSelectedNodeId },
@@ -116,15 +122,90 @@ function buildPresetState(presetId: PresetLabId): {
   }
 }
 
+const NODE_MIN_SPACING_X = 195
+const NODE_MIN_SPACING_Y = 100
+const PLACEMENT_STEP_X = 215
+const PLACEMENT_STEP_Y = 115
+
+function isPositionOccupied(
+  candidate: { x: number; y: number },
+  nodes: TopologyNode[]
+): boolean {
+  return nodes.some(
+    (node) =>
+      Math.abs(node.position.x - candidate.x) < NODE_MIN_SPACING_X &&
+      Math.abs(node.position.y - candidate.y) < NODE_MIN_SPACING_Y
+  )
+}
+
+function findNonOverlappingPosition(
+  base: { x: number; y: number },
+  nodes: TopologyNode[]
+): { x: number; y: number } {
+  const maxRows = 4
+  const maxCols = 6
+
+  for (let col = 0; col < maxCols; col += 1) {
+    for (let row = 0; row < maxRows; row += 1) {
+      const candidate = {
+        x: base.x + col * PLACEMENT_STEP_X,
+        y: base.y + row * PLACEMENT_STEP_Y,
+      }
+      if (!isPositionOccupied(candidate, nodes)) {
+        return candidate
+      }
+    }
+  }
+
+  return {
+    x: base.x + (nodes.length % maxCols) * PLACEMENT_STEP_X,
+    y: base.y + maxRows * PLACEMENT_STEP_Y,
+  }
+}
+
+function findPortOccupantEdge(
+  edges: TopologyEdge[],
+  nodeId: string,
+  handleId: string | null | undefined
+): TopologyEdge | undefined {
+  const normalizedHandle = handleId ?? null
+  return edges.find(
+    (edge) =>
+      (edge.source === nodeId &&
+        (edge.sourceHandle ?? null) === normalizedHandle) ||
+      (edge.target === nodeId &&
+        (edge.targetHandle ?? null) === normalizedHandle)
+  )
+}
+
+function applySelectionToElements(
+  nodes: TopologyNode[],
+  edges: TopologyEdge[],
+  element: SelectedElement
+): { nodes: TopologyNode[]; edges: TopologyEdge[] } {
+  const selectedNodeId = element?.kind === "node" ? element.id : null
+  const selectedEdgeId = element?.kind === "edge" ? element.id : null
+
+  return {
+    nodes: nodes.map((node) => ({
+      ...node,
+      selected: node.id === selectedNodeId,
+    })),
+    edges: edges.map((edge) => ({
+      ...edge,
+      selected: edge.id === selectedEdgeId,
+    })),
+  }
+}
+
 function buildNewNode(
   deviceType: DeviceType,
   nodes: TopologyNode[]
 ): TopologyNode {
-  const offset = (nodes.length % 5) * 32
-
   if (deviceType === "PC") {
     const num = getNextDeviceNumber(nodes, "PC")
     const id = `pc-${Date.now()}-${num}`
+    const position = findNonOverlappingPosition({ x: 60, y: 60 }, nodes)
     const data: TopologyNodeData = {
       label: `PC-${num}`,
       deviceType: "PC",
@@ -144,7 +225,8 @@ function buildNewNode(
     return {
       id,
       type: "pcNode",
-      position: { x: 100 + offset, y: 80 + offset },
+      position,
+      selected: true,
       data,
     }
   }
@@ -152,6 +234,7 @@ function buildNewNode(
   if (deviceType === "SWITCH") {
     const num = getNextDeviceNumber(nodes, "SW")
     const id = `sw-${Date.now()}-${num}`
+    const position = findNonOverlappingPosition({ x: 300, y: 150 }, nodes)
     const data: TopologyNodeData = {
       label: `SW-${num}`,
       deviceType: "SWITCH",
@@ -167,13 +250,15 @@ function buildNewNode(
     return {
       id,
       type: "switchNode",
-      position: { x: 260 + offset, y: 120 + offset },
+      position,
+      selected: true,
       data,
     }
   }
 
   const num = getNextDeviceNumber(nodes, "R")
   const id = `r-${Date.now()}-${num}`
+  const position = findNonOverlappingPosition({ x: 540, y: 150 }, nodes)
   const data: TopologyNodeData = {
     label: `R-${num}`,
     deviceType: "ROUTER",
@@ -199,7 +284,8 @@ function buildNewNode(
   return {
     id,
     type: "routerNode",
-    position: { x: 380 + offset, y: 160 + offset },
+    position,
+    selected: true,
     data,
   }
 }
@@ -212,17 +298,37 @@ export const useTopologyStore = create<TopologyState>((set, get) => ({
   selectedElement: initialState.selectedElement,
   activePresetId: initialState.activePresetId,
   resetVersion: 0,
+  connectionError: null,
 
   onNodesChange: (changes) => {
     set((state) => {
       const nextNodes = changes.applyTo(state.nodes)
+      let nextSelected = state.selectedElement
+      let nextEdges = state.edges
+
+      // Sinkronkan perubahan seleksi dari React Flow (termasuk navigasi keyboard Tab + Enter/Space)
+      for (const change of changes.getByType("select")) {
+        if (change.selected) {
+          nextSelected = { kind: "node", id: change.id }
+          nextEdges = state.edges.map((edge) =>
+            edge.selected ? { ...edge, selected: false } : edge
+          )
+        } else if (
+          nextSelected?.kind === "node" &&
+          nextSelected.id === change.id
+        ) {
+          nextSelected = null
+        }
+      }
+
       const selectedStillExists =
-        state.selectedElement?.kind !== "node" ||
-        nextNodes.some((node) => node.id === state.selectedElement?.id)
+        nextSelected?.kind !== "node" ||
+        nextNodes.some((node) => node.id === nextSelected?.id)
 
       return {
         nodes: nextNodes,
-        selectedElement: selectedStillExists ? state.selectedElement : null,
+        edges: nextEdges,
+        selectedElement: selectedStillExists ? nextSelected : null,
       }
     })
   },
@@ -230,13 +336,33 @@ export const useTopologyStore = create<TopologyState>((set, get) => ({
   onEdgesChange: (changes) => {
     set((state) => {
       const nextEdges = changes.applyTo(state.edges)
+      let nextSelected = state.selectedElement
+      let nextNodes = state.nodes
+      const hasRemoval = changes.getByType("remove").length > 0
+
+      for (const change of changes.getByType("select")) {
+        if (change.selected) {
+          nextSelected = { kind: "edge", id: change.id }
+          nextNodes = state.nodes.map((node) =>
+            node.selected ? { ...node, selected: false } : node
+          )
+        } else if (
+          nextSelected?.kind === "edge" &&
+          nextSelected.id === change.id
+        ) {
+          nextSelected = null
+        }
+      }
+
       const selectedStillExists =
-        state.selectedElement?.kind !== "edge" ||
-        nextEdges.some((edge) => edge.id === state.selectedElement?.id)
+        nextSelected?.kind !== "edge" ||
+        nextEdges.some((edge) => edge.id === nextSelected?.id)
 
       return {
+        nodes: nextNodes,
         edges: nextEdges,
-        selectedElement: selectedStillExists ? state.selectedElement : null,
+        selectedElement: selectedStillExists ? nextSelected : null,
+        connectionError: hasRemoval ? null : state.connectionError,
       }
     })
   },
@@ -246,10 +372,14 @@ export const useTopologyStore = create<TopologyState>((set, get) => ({
       return
     }
     if (connection.source === connection.target) {
+      set({
+        connectionError:
+          "Tidak dapat menyambungkan kabel ke perangkat yang sama.",
+      })
       return
     }
 
-    const { edges } = get()
+    const { edges, nodes } = get()
     const isDuplicate = edges.some(
       (edge) =>
         (edge.source === connection.source &&
@@ -266,6 +396,38 @@ export const useTopologyStore = create<TopologyState>((set, get) => ({
       return
     }
 
+    const sourceOccupant = findPortOccupantEdge(
+      edges,
+      connection.source,
+      connection.sourceHandle
+    )
+    if (sourceOccupant) {
+      const sourceLabel =
+        nodes.find((node) => node.id === connection.source)?.data.label ??
+        connection.source
+      const portLabel = connection.sourceHandle ?? "port"
+      set({
+        connectionError: `Port ${sourceLabel} (${portLabel}) sudah terhubung ke kabel lain. Lepas kabel lama atau pilih port kosong.`,
+      })
+      return
+    }
+
+    const targetOccupant = findPortOccupantEdge(
+      edges,
+      connection.target,
+      connection.targetHandle
+    )
+    if (targetOccupant) {
+      const targetLabel =
+        nodes.find((node) => node.id === connection.target)?.data.label ??
+        connection.target
+      const portLabel = connection.targetHandle ?? "port"
+      set({
+        connectionError: `Port ${targetLabel} (${portLabel}) sudah terhubung ke kabel lain. Lepas kabel lama atau pilih port kosong.`,
+      })
+      return
+    }
+
     const newEdge: TopologyEdge = {
       id: `edge-${connection.source}-${connection.sourceHandle ?? "p"}-${connection.target}-${connection.targetHandle ?? "p"}-${Date.now()}`,
       source: connection.source,
@@ -277,15 +439,31 @@ export const useTopologyStore = create<TopologyState>((set, get) => ({
 
     set({
       edges: addEdge(newEdge, edges),
+      connectionError: null,
     })
+  },
+
+  clearConnectionError: () => {
+    set({ connectionError: null })
   },
 
   addDevice: (deviceType) => {
     set((state) => {
       const newNode = buildNewNode(deviceType, state.nodes)
+      const nextNodes = [
+        ...state.nodes.map((node) =>
+          node.selected ? { ...node, selected: false } : node
+        ),
+        newNode,
+      ]
+      const nextEdges = state.edges.map((edge) =>
+        edge.selected ? { ...edge, selected: false } : edge
+      )
       return {
-        nodes: [...state.nodes, newNode],
+        nodes: nextNodes,
+        edges: nextEdges,
         selectedElement: { kind: "node", id: newNode.id },
+        connectionError: null,
       }
     })
   },
@@ -305,18 +483,24 @@ export const useTopologyStore = create<TopologyState>((set, get) => ({
             (edge) => edge.source !== targetId && edge.target !== targetId
           ),
           selectedElement: null,
+          connectionError: null,
         }
       }
 
       return {
         edges: state.edges.filter((edge) => edge.id !== selectedElement.id),
         selectedElement: null,
+        connectionError: null,
       }
     })
   },
 
   selectElement: (element) => {
-    set({ selectedElement: element })
+    set((state) => ({
+      selectedElement: element,
+      connectionError: null,
+      ...applySelectionToElements(state.nodes, state.edges, element),
+    }))
   },
 
   updateDeviceLabel: (nodeId, label) => {
@@ -496,6 +680,7 @@ export const useTopologyStore = create<TopologyState>((set, get) => ({
     set((state) => ({
       ...buildPresetState(presetId),
       resetVersion: state.resetVersion + 1,
+      connectionError: null,
     }))
   },
 
@@ -504,6 +689,7 @@ export const useTopologyStore = create<TopologyState>((set, get) => ({
     set((state) => ({
       ...buildPresetState(activePresetId),
       resetVersion: state.resetVersion + 1,
+      connectionError: null,
     }))
   },
 }))

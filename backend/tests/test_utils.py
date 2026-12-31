@@ -279,3 +279,74 @@ def test_port_check_closed_and_timeout_states() -> None:
     assert resp_timeout.status_code == 200
     assert resp_timeout.json()["status"] == "TIMEOUT"
     assert resp_timeout.json()["latency_ms"] is None
+
+
+def test_port_check_falls_back_from_ipv6_refused_to_ipv4_open() -> None:
+    """Jika kandidat pertama (::1) menolak koneksi, port check mencoba kandidat berikutnya (127.0.0.1)."""
+    mock_socket_cls = MagicMock()
+    mock_sock = mock_socket_cls.return_value.__enter__.return_value
+    mock_sock.connect.side_effect = [ConnectionRefusedError(), None]
+
+    fake_socket_module = SimpleNamespace(
+        SOCK_STREAM=socket.SOCK_STREAM,
+        gaierror=socket.gaierror,
+        getservbyport=socket.getservbyport,
+        getaddrinfo=MagicMock(
+            return_value=[
+                (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", 8000, 0, 0)),
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 8000)),
+            ]
+        ),
+        socket=mock_socket_cls,
+    )
+
+    with patch("app.services.network.socket", fake_socket_module):
+        response = client.post(
+            "/api/utils/port-check",
+            json={"host": "localhost", "port": 8000, "timeout_sec": 2},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "OPEN"
+    assert body["resolved_ip"] == "127.0.0.1"
+    assert isinstance(body["latency_ms"], float)
+
+
+@pytest.mark.parametrize("private_target", ["127.0.0.1", "169.254.169.254", "10.0.0.5"])
+def test_ssrf_guard_blocks_private_targets_when_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+    private_target: str,
+) -> None:
+    """Saat BLOCK_PRIVATE_TARGETS=true, ping dan port-check menolak IP privat/loopback/metadata."""
+    monkeypatch.setenv("BLOCK_PRIVATE_TARGETS", "true")
+
+    ping_resp = client.post("/api/utils/ping", json={"host": private_target, "count": 1})
+    assert ping_resp.status_code == 403
+    assert ping_resp.json()["error"]["code"] == "PRIVATE_TARGET_BLOCKED"
+
+    port_resp = client.post(
+        "/api/utils/port-check",
+        json={"host": private_target, "port": 80, "timeout_sec": 1},
+    )
+    assert port_resp.status_code == 403
+    assert port_resp.json()["error"]["code"] == "PRIVATE_TARGET_BLOCKED"
+
+
+def test_ssrf_guard_blocks_hostname_resolving_to_loopback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Hostname yang di-resolve ke IP privat/loopback juga harus diblokir saat mode publik aktif."""
+    monkeypatch.setenv("BLOCK_PRIVATE_TARGETS", "true")
+
+    with patch(
+        "app.services.network.socket.getaddrinfo",
+        return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 8000))],
+    ):
+        resp = client.post(
+            "/api/utils/port-check",
+            json={"host": "localhost", "port": 8000, "timeout_sec": 1},
+        )
+
+    assert resp.status_code == 403
+    assert resp.json()["error"]["code"] == "PRIVATE_TARGET_BLOCKED"

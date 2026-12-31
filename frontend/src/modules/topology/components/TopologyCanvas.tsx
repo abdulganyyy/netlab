@@ -11,11 +11,13 @@ import {
   type NodeTypes,
 } from "@xyflow/react"
 import {
+  AlertTriangle,
   Monitor,
   Network,
   RotateCcw,
   Router,
   Trash2,
+  X,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useTopologyStore } from "../store"
@@ -45,9 +47,14 @@ export function TopologyCanvas() {
   const edges = useTopologyStore((state) => state.edges)
   const selectedElement = useTopologyStore((state) => state.selectedElement)
   const activePresetId = useTopologyStore((state) => state.activePresetId)
+  const resetVersion = useTopologyStore((state) => state.resetVersion)
+  const connectionError = useTopologyStore((state) => state.connectionError)
   const onNodesChange = useTopologyStore((state) => state.onNodesChange)
   const onEdgesChange = useTopologyStore((state) => state.onEdgesChange)
   const onConnect = useTopologyStore((state) => state.onConnect)
+  const clearConnectionError = useTopologyStore(
+    (state) => state.clearConnectionError
+  )
   const addDevice = useTopologyStore((state) => state.addDevice)
   const deleteSelected = useTopologyStore((state) => state.deleteSelected)
   const selectElement = useTopologyStore((state) => state.selectElement)
@@ -114,6 +121,26 @@ export function TopologyCanvas() {
         </div>
       </div>
 
+      {connectionError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="size-3.5 shrink-0" />
+            <span>{connectionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={clearConnectionError}
+            aria-label="Tutup peringatan koneksi"
+            className="rounded p-0.5 transition-colors hover:bg-amber-500/20"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
+
       <div className="h-[460px] w-full overflow-hidden rounded-lg border bg-muted/20">
         <ReactFlow
           nodes={nodes}
@@ -136,7 +163,7 @@ export function TopologyCanvas() {
         >
           <Background variant={BackgroundVariant.Dots} gap={18} size={1} />
           <Controls showInteractive={false} />
-          <ViewportAutoFit presetKey={activePresetId} />
+          <ViewportAutoFit presetKey={`${activePresetId}-${resetVersion}`} />
         </ReactFlow>
       </div>
 

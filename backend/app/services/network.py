@@ -1,5 +1,6 @@
 """Network execution service for real Ping and DNS lookup."""
 
+import ipaddress
 import platform
 import re
 import socket
@@ -13,6 +14,7 @@ from app.core.config import (
     DNS_TIMEOUT_SEC,
     PING_PER_PACKET_TIMEOUT_MS,
     PING_TOTAL_TIMEOUT_SEC,
+    is_private_targets_blocked,
 )
 from app.core.exceptions import NetworkToolError
 from app.schemas.utils import (
@@ -73,11 +75,28 @@ _POSIX_RTT_RE = re.compile(
 )
 
 
+def _ensure_public_ip_if_blocked(ip_str: str) -> None:
+    """Blokir target IP non-publik saat mode keamanan server publik aktif (anti-SSRF)."""
+    if not is_private_targets_blocked():
+        return
+    try:
+        ip_obj = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return
+    if not ip_obj.is_global:
+        raise NetworkToolError(
+            status_code=403,
+            code="PRIVATE_TARGET_BLOCKED",
+            message="Target alamat IP privat atau lokal tidak diizinkan di server publik.",
+            detail=f"Alamat {ip_str} diblokir oleh kebijakan keamanan SSRF.",
+        )
+
+
 def _resolve_host_ip(host: str) -> str:
     """Resolve hostname ke IP sebelum ping agar error host tidak dikenal cepat terdeteksi."""
     try:
         addr_info = socket.getaddrinfo(host, None)
-        return str(addr_info[0][4][0])
+        resolved_ip = str(addr_info[0][4][0])
     except socket.gaierror as exc:
         raise NetworkToolError(
             status_code=400,
@@ -85,6 +104,9 @@ def _resolve_host_ip(host: str) -> str:
             message=f"Host '{host}' tidak dapat di-resolve.",
             detail="Pastikan nama domain atau alamat IP tujuan valid dan dapat dijangkau.",
         ) from exc
+
+    _ensure_public_ip_if_blocked(resolved_ip)
+    return resolved_ip
 
 
 def _build_ping_command(host: str, count: int) -> tuple[list[str], bool]:
@@ -327,28 +349,44 @@ def execute_port_check(
             detail="Pastikan nama domain atau alamat IP tujuan valid.",
         ) from exc
 
-    family, socktype, proto, _canonname, sockaddr = candidates[0]
-    resolved_ip = str(sockaddr[0])
-    status_result: PortStatus = "CLOSED"
-    latency_ms: float | None = None
+    deadline = time.perf_counter() + timeout_sec
+    first_resolved_ip = str(candidates[0][4][0])
+    fallback_status: PortStatus | None = None
 
-    start_time = time.perf_counter()
-    try:
-        with socket.socket(family, socktype, proto) as sock:
-            sock.settimeout(timeout_sec)
-            sock.connect(sockaddr)
-            latency_ms = round((time.perf_counter() - start_time) * 1000, 2)
-            status_result = "OPEN"
-    except TimeoutError:
-        status_result = "TIMEOUT"
-    except OSError:
-        status_result = "CLOSED"
+    for family, socktype, proto, _canonname, sockaddr in candidates:
+        resolved_ip = str(sockaddr[0])
+        _ensure_public_ip_if_blocked(resolved_ip)
+
+        remaining = deadline - time.perf_counter()
+        if remaining <= 0:
+            break
+
+        start_time = time.perf_counter()
+        try:
+            with socket.socket(family, socktype, proto) as sock:
+                sock.settimeout(remaining)
+                sock.connect(sockaddr)
+                latency_ms = round((time.perf_counter() - start_time) * 1000, 2)
+                return PortCheckResponse(
+                    host=host,
+                    resolved_ip=resolved_ip,
+                    port=port,
+                    status="OPEN",
+                    latency_ms=latency_ms,
+                    service_hint=_get_service_hint(port),
+                )
+        except TimeoutError:
+            if fallback_status is None:
+                fallback_status = "TIMEOUT"
+        except OSError:
+            if fallback_status is None:
+                fallback_status = "CLOSED"
 
     return PortCheckResponse(
         host=host,
-        resolved_ip=resolved_ip,
+        resolved_ip=first_resolved_ip,
         port=port,
-        status=status_result,
-        latency_ms=latency_ms,
+        status=fallback_status or "TIMEOUT",
+        latency_ms=None,
         service_hint=_get_service_hint(port),
     )

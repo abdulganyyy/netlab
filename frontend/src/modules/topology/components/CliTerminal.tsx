@@ -188,10 +188,15 @@ export function CliTerminal() {
                 onSubmit={handleSubmit}
                 className="flex items-center gap-2 border-t border-zinc-800 bg-zinc-900/70 px-3 py-2"
               >
+                <label htmlFor="cli-command-input" className="sr-only">
+                  Perintah CLI untuk {selectedNode.data.label}
+                </label>
                 <span className="shrink-0 font-mono text-xs text-zinc-400">
                   {selectedNode.data.label}&gt;
                 </span>
                 <input
+                  id="cli-command-input"
+                  name="cliCommand"
                   type="text"
                   value={commandInput}
                   onChange={(e) => {

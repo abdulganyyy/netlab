@@ -50,6 +50,7 @@ export function TopologyPage() {
           </label>
           <select
             id="preset-lab-select"
+            name="presetLab"
             value={activePresetId}
             onChange={(e) => loadPreset(e.target.value as PresetLabId)}
             className="h-8 rounded-md border border-input bg-background px-2.5 text-xs font-medium shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"

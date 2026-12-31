@@ -114,10 +114,15 @@ function InterfaceEditor({
       </div>
 
       <div className="space-y-1">
-        <label className="text-[11px] font-medium text-muted-foreground">
+        <label
+          htmlFor={`${nodeId}-${iface.id}-ip`}
+          className="text-[11px] font-medium text-muted-foreground"
+        >
           IPv4 Address
         </label>
         <Input
+          id={`${nodeId}-${iface.id}-ip`}
+          name={`${iface.id}-ip`}
           value={ipDraft}
           onChange={(e) => handleIpChange(e.target.value)}
           placeholder="192.168.1.10"
@@ -138,10 +143,15 @@ function InterfaceEditor({
       </div>
 
       <div className="space-y-1">
-        <label className="text-[11px] font-medium text-muted-foreground">
+        <label
+          htmlFor={`${nodeId}-${iface.id}-cidr`}
+          className="text-[11px] font-medium text-muted-foreground"
+        >
           Prefix / Subnet Mask
         </label>
         <select
+          id={`${nodeId}-${iface.id}-cidr`}
+          name={`${iface.id}-cidr`}
           value={iface.cidr}
           onChange={(e) => handleCidrChange(Number(e.target.value))}
           className="h-8 w-full rounded-md border border-input bg-background px-2.5 font-mono text-xs shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
@@ -220,10 +230,15 @@ function NodeInspectorForm({ node, conflicts }: NodeInspectorFormProps) {
       </div>
 
       <div className="space-y-1">
-        <label className="text-[11px] font-medium text-muted-foreground">
+        <label
+          htmlFor={`${node.id}-label`}
+          className="text-[11px] font-medium text-muted-foreground"
+        >
           Nama Perangkat
         </label>
         <Input
+          id={`${node.id}-label`}
+          name="deviceLabel"
           value={labelDraft}
           onChange={(e) => handleLabelChange(e.target.value)}
           placeholder="Contoh: PC-1"
@@ -248,10 +263,15 @@ function NodeInspectorForm({ node, conflicts }: NodeInspectorFormProps) {
           />
 
           <div className="space-y-1">
-            <label className="text-[11px] font-medium text-muted-foreground">
+            <label
+              htmlFor={`${node.id}-gateway`}
+              className="text-[11px] font-medium text-muted-foreground"
+            >
               Default Gateway (Opsional)
             </label>
             <Input
+              id={`${node.id}-gateway`}
+              name="defaultGateway"
               value={gatewayDraft}
               onChange={(e) => handleGatewayChange(e.target.value)}
               placeholder="192.168.1.1"
@@ -305,10 +325,15 @@ function NodeInspectorForm({ node, conflicts }: NodeInspectorFormProps) {
 
                 <div className="flex items-center gap-2">
                   <div className="flex items-center gap-1">
-                    <span className="text-[11px] text-muted-foreground">
+                    <label
+                      htmlFor={`${node.id}-${port.id}-vlan`}
+                      className="text-[11px] text-muted-foreground"
+                    >
                       VLAN
-                    </span>
+                    </label>
                     <Input
+                      id={`${node.id}-${port.id}-vlan`}
+                      name={`vlan-${port.id}`}
                       type="number"
                       min={1}
                       max={4094}

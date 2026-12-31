@@ -232,6 +232,7 @@ export function QuizView() {
                     </div>
                     <Input
                       id={`quiz-${key}`}
+                      name={key}
                       value={answers[key]}
                       onChange={(e) => handleAnswerChange(key, e.target.value)}
                       placeholder={placeholder}

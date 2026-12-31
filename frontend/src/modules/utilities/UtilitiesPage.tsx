@@ -1,17 +1,73 @@
-import { Activity, Globe, PlugZap, ServerCrash } from "lucide-react"
+import { useEffect, useState } from "react"
+import { Activity, Globe, PlugZap } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ApiClientError, checkHealth, getApiBaseUrl } from "./api"
+import { BackendStatusBanner } from "./components/BackendStatusBanner"
+import { DnsPanel } from "./components/DnsPanel"
+import { PingPanel } from "./components/PingPanel"
+import { PortCheckPanel } from "./components/PortCheckPanel"
+import type { BackendConnectionState, HealthResponse } from "./types"
 
 export function UtilitiesPage() {
+  const apiBaseUrl = getApiBaseUrl()
+  const [connectionState, setConnectionState] =
+    useState<BackendConnectionState>("checking")
+  const [healthInfo, setHealthInfo] = useState<HealthResponse | null>(null)
+  const [healthError, setHealthError] = useState<string | null>(null)
+  const [lastCheckedAt, setLastCheckedAt] = useState<Date | null>(null)
+  const [refreshTick, setRefreshTick] = useState(0)
+
+  useEffect(() => {
+    let isCancelled = false
+
+    async function probeBackendHealth() {
+      try {
+        const result = await checkHealth({
+          baseUrl: apiBaseUrl,
+        })
+        if (isCancelled) return
+
+        setHealthInfo(result)
+        setConnectionState("online")
+        setLastCheckedAt(new Date())
+      } catch (error) {
+        if (isCancelled) return
+
+        const message =
+          error instanceof ApiClientError
+            ? error.message
+            : "Gagal memeriksa status server backend."
+
+        setHealthInfo(null)
+        setHealthError(message)
+        setConnectionState("offline")
+        setLastCheckedAt(new Date())
+      }
+    }
+
+    void probeBackendHealth()
+
+    return () => {
+      isCancelled = true
+    }
+  }, [apiBaseUrl, refreshTick])
+
+  const handleRefreshHealth = () => {
+    setConnectionState("checking")
+    setHealthError(null)
+    setRefreshTick((prev) => prev + 1)
+  }
+
+  const handleBackendOffline = (message: string) => {
+    setHealthInfo(null)
+    setHealthError(message)
+    setConnectionState("offline")
+    setLastCheckedAt(new Date())
+  }
+
+  const isBackendReady = connectionState === "online"
+
   return (
     <section className="space-y-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -27,22 +83,17 @@ export function UtilitiesPage() {
             Check) melalui backend Python FastAPI lokal.
           </p>
         </div>
-        <Badge variant="secondary">Placeholder · Target Phase 4–5</Badge>
+        <Badge variant="secondary">Phase 5 · Integrasi API</Badge>
       </div>
 
-      <Card className="border-amber-500/40 bg-amber-500/5">
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-            <ServerCrash className="size-4 text-amber-600 dark:text-amber-400" />
-            Status Backend Lokal: Belum Dihubungkan
-          </CardTitle>
-          <CardDescription>
-            Modul 1 dan Modul 2 tetap berjalan normal tanpa backend. API FastAPI
-            untuk modul ini akan dibangun di Phase 4 dan dihubungkan pada Phase
-            5.
-          </CardDescription>
-        </CardHeader>
-      </Card>
+      <BackendStatusBanner
+        status={connectionState}
+        health={healthInfo}
+        errorMessage={healthError}
+        baseUrl={apiBaseUrl}
+        lastCheckedAt={lastCheckedAt}
+        onRefresh={handleRefreshHealth}
+      />
 
       <Tabs defaultValue="ping" className="space-y-4">
         <TabsList>
@@ -61,55 +112,27 @@ export function UtilitiesPage() {
         </TabsList>
 
         <TabsContent value="ping">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Real ICMP Ping</CardTitle>
-              <CardDescription>
-                POST /api/utils/ping (maksimal 5 paket, validasi host ketat).
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-2 sm:flex-row">
-              <Input disabled placeholder="Contoh: 1.1.1.1 atau google.com" />
-              <Button disabled variant="secondary">
-                Run Ping
-              </Button>
-            </CardContent>
-          </Card>
+          <PingPanel
+            isBackendReady={isBackendReady}
+            apiBaseUrl={apiBaseUrl}
+            onBackendOffline={handleBackendOffline}
+          />
         </TabsContent>
 
         <TabsContent value="dns">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">DNS Record Lookup</CardTitle>
-              <CardDescription>
-                POST /api/utils/dns (A, AAAA, MX, TXT, NS).
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-2 sm:flex-row">
-              <Input disabled placeholder="Contoh: example.com" />
-              <Button disabled variant="secondary">
-                Lookup
-              </Button>
-            </CardContent>
-          </Card>
+          <DnsPanel
+            isBackendReady={isBackendReady}
+            apiBaseUrl={apiBaseUrl}
+            onBackendOffline={handleBackendOffline}
+          />
         </TabsContent>
 
         <TabsContent value="port">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">TCP Port Check</CardTitle>
-              <CardDescription>
-                POST /api/utils/port-check (1 port per request, timeout 3 detik).
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-2 sm:flex-row">
-              <Input disabled placeholder="Host (contoh: example.com)" />
-              <Input disabled className="sm:w-32" placeholder="Port (443)" />
-              <Button disabled variant="secondary">
-                Check Port
-              </Button>
-            </CardContent>
-          </Card>
+          <PortCheckPanel
+            isBackendReady={isBackendReady}
+            apiBaseUrl={apiBaseUrl}
+            onBackendOffline={handleBackendOffline}
+          />
         </TabsContent>
       </Tabs>
     </section>

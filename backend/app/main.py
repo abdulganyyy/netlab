@@ -8,7 +8,7 @@ from app.core.config import (
     APP_DESCRIPTION,
     APP_TITLE,
     APP_VERSION,
-    CORS_ORIGINS,
+    get_cors_origins,
 )
 from app.core.exceptions import (
     NetworkToolError,
@@ -28,10 +28,10 @@ def create_app() -> FastAPI:
         version=APP_VERSION,
     )
 
-    # Konfigurasi CORS agar frontend Vite (localhost:5173) dapat mengakses API
+    # Konfigurasi CORS agar frontend Vite lokal dan domain produksi (Vercel) dapat mengakses API
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=CORS_ORIGINS,
+        allow_origins=get_cors_origins(),
         allow_credentials=False,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["*"],

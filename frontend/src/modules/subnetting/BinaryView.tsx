@@ -673,6 +673,7 @@ export function BinaryView() {
               </label>
               <Input
                 id="ipv4-input"
+                name="ipv4"
                 value={ipInput}
                 onChange={(e) => setIpInput(e.target.value)}
                 placeholder="Contoh: 192.168.10.45"
@@ -710,6 +711,7 @@ export function BinaryView() {
               <div className="flex items-center gap-3">
                 <input
                   id="cidr-slider"
+                  name="cidrSlider"
                   type="range"
                   min={0}
                   max={32}
@@ -721,6 +723,7 @@ export function BinaryView() {
                 />
                 <select
                   id="cidr-select"
+                  name="cidr"
                   value={cidr}
                   onChange={(e) => setCidr(Number(e.target.value))}
                   aria-label="Pilih Prefix CIDR"
